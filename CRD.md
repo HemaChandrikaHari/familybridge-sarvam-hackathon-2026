@@ -1,0 +1,2 @@
+# CRD — Engineering constraints
+Node 20+ standard library, zero dependencies for app runtime, loopback-only HTTP. No storage, no credentials in code, no auto-send or network fallback. Modern secure-context browser for mic/clipboard; importing audio is fallback. Hard cap 8 provider calls/session, single in-flight request and no retries. Explicit operator verification of free credit needed before a live trial. Reproduce tests with npm test. Browser smoke optional, not claimed passing.
