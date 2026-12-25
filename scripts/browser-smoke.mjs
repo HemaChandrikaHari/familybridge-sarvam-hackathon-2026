@@ -6,7 +6,7 @@ try{
  const page=await browser.newPage({viewport:{width:390,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+app.address().port);
  await page.getByRole('button',{name:/Sunday family visit/}).click();await page.waitForFunction(()=>document.querySelector('#translated').value.length>5);
- assert.match(await page.locator('#status').innerText(),/Offline example/);
+ assert.match(await page.locator('#status').innerText(),/Fictional example|Offline example/);
  assert.equal(await page.locator('#source').inputValue(),'te-IN');assert.equal(await page.locator('#target').inputValue(),'hi-IN');
  assert.match(await page.locator('#translated').inputValue(),/रविवार/);
  assert.match(await page.locator('#provenance').innerText(),/Fictional example/);

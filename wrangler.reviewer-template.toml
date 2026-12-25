@@ -1,0 +1,18 @@
+name = "familybridge-reviewer"
+main = "worker/worker.mjs"
+compatibility_date = "2026-12-25"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+[vars]
+REVIEW_ORIGIN = "https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev"
+[[d1_databases]]
+binding = "QUOTA"
+database_name = "familybridge-reviewer-2026"
+database_id = "REPLACE-WITH-YOUR-D1-ID"
+[observability]
+enabled = false

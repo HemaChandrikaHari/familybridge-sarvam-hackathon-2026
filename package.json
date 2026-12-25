@@ -1,1 +1,1 @@
-{"name":"familybridge-sarvam-hackathon","private":true,"version":"0.1.0","type":"module","scripts":{"start":"node server.mjs","test":"node --test tests/core.test.mjs","test:browser":"node scripts/browser-smoke.mjs"}}
+{"name":"familybridge-sarvam-hackathon","private":true,"version":"0.1.0","type":"module","scripts":{"start":"node server.mjs","test":"node --test tests/core.test.mjs tests/reviewer.test.mjs","test:browser":"node scripts/browser-smoke.mjs"}}

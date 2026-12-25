@@ -6,3 +6,6 @@ node_modules/
 *.mp3
 *.log
 
+
+wrangler.reviewer-private.toml
+.wrangler/
