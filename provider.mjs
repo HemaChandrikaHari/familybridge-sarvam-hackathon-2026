@@ -10,7 +10,8 @@ export function validateWav(b) {
  b.readUInt32LE(16)!==16||b.readUInt16LE(20)!==1||b.readUInt16LE(22)!==1||b.readUInt32LE(24)!==16000||b.readUInt32LE(28)!==32000||b.readUInt16LE(32)!==2||b.readUInt16LE(34)!==16||b.toString('ascii',36,40)!=='data'||b.readUInt32LE(40)!==b.length-44||(b.length-44)%2) throw ERR('Audio must be 16 kHz mono PCM WAV, 30 seconds or shorter.');
  return (b.length-44)/32000;
 }
-export function checkLang(a,b){if(!LANGS.has(a)||(b!==undefined&&(!LANGS.has(b)||a===b)))throw ERR('Select Telugu and Hindi in opposite directions.');}
+// Single-language speech operations pass one argument; translation passes two, both required.
+export function checkLang(a,b){if(!LANGS.has(a)||(arguments.length>1&&(!LANGS.has(b)||a===b)))throw ERR('Select Telugu and Hindi in opposite directions.');}
 export function checkedText(s){if(typeof s!=='string'||!s.trim()||[...s].length>1000)throw ERR('Enter a non-empty caption of at most 1,000 characters.');return s.trim();}
 export function createSarvam({key='',confirmed=false,fetcher=fetch,limit=8}={}){
  let used=0,disabled=false,busy=false;

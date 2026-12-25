@@ -63,3 +63,14 @@ test('speak route requires explicit consent, a bounded reviewed caption and supp
 test('speech adapter rejects non-WAV provider response without exposing details',async()=>{
  const p=createSarvam({key:'fixture',confirmed:true,fetcher:async()=>Response.json({audios:[Buffer.from('not audio').toString('base64')]})});await assert.rejects(()=>p.speak('नमस्ते','hi-IN'),/audio/i);
 });
+
+test('translation adapter rejects a missing target without calling the provider',async()=>{
+ let calls=0;const p=createSarvam({key:'fixture',confirmed:true,fetcher:async()=>{calls++;return Response.json({translated_text:'ok'})}});
+ await assert.rejects(()=>p.translate('hello','te-IN'),/opposite directions/i);assert.equal(calls,0);assert.equal(p.status().remaining,8);
+});
+test('local HTTP translation rejects a missing target without calling the provider',async(t)=>{
+ let calls=0;const p=createSarvam({key:'fixture',confirmed:true,fetcher:async()=>{calls++;return Response.json({translated_text:'ok'})}});
+ const app=createApp({provider:p});await new Promise(r=>app.listen(0,'127.0.0.1',r));t.after(()=>app.close());
+ const r=await fetch('http://127.0.0.1:'+app.address().port+'/api/translate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source:'te-IN',text:'hello',consent:true})});
+ assert.deepEqual([r.status,calls,p.status().remaining],[400,0,8]);
+});

@@ -13,3 +13,10 @@ test('authorization, origin and changed consent block provider calls and do not 
 test('successful provider call reserves durable quota across new worker instances; concurrent last slot is atomic',async()=>{let calls=0;const d=database(),f=async()=>{calls++;return Response.json({translated_text:'ok'})};d.sql.exec('UPDATE budget SET used=29');const a=setup(d,f),b=setup(d,f);let results=await Promise.all([a.req('/api/translate',{body}),b.req('/api/translate',{body})]);assert.deepEqual(results.map(r=>r.status).sort(),[200,429]);assert.equal(calls,1);assert.equal(d.sql.prepare('SELECT used FROM budget').get().used,30);assert.equal((await setup(d,f).req('/api/translate',{body})).status,429);});
 test('provider credit/authentication rejection permanently locks budget without refund and no retries',async()=>{let calls=0;const s=setup(database(),async()=>{calls++;return new Response('SECRET_ignored',{status:402})});const r=await s.req('/api/translate',{body});assert.equal(r.status,503);assert.doesNotMatch(await r.text(),/SECRET/);assert.equal(s.db.sql.prepare('SELECT used FROM budget').get().used,1);assert.equal((await s.req('/api/translate',{body})).status,503);assert.equal(calls,1);});
 test('database missing or unavailable is fail-closed but examples work',async()=>{let calls=0;const s=setup({prepare(){throw Error('db broken')}},async()=>{calls++;return Response.json({translated_text:'ok'})});assert.equal((await s.req('/api/translate',{body})).status,503);assert.equal((await s.req('/api/demo',{auth:'',body:{id:'visit'}})).status,200);assert.equal(calls,0);});
+
+test('missing translation target is rejected before durable quota reservation or provider call',async()=>{
+ let calls=0;const s=setup(database(),async()=>{calls++;return Response.json({translated_text:'ok'})});
+ const {target,...missingTarget}=body;
+ const r=await s.req('/api/translate',{body:missingTarget});
+ assert.deepEqual([r.status,calls,s.db.sql.prepare('SELECT used FROM budget').get().used],[400,0,0]);
+});
