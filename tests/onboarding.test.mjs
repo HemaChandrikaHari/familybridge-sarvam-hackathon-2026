@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createContext,runInContext} from 'node:vm';
+import {createApp} from '../server.mjs';
+
+test('onboarding is served and guides an example, edit and reset without cloud calls',async t=>{
+ const server=createApp();await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close());
+ const base='http://127.0.0.1:'+server.address().port;
+ const html=await (await fetch(base)).text();
+ assert.match(html, /id="purpose"[^>]*>[^<]*family[^<]*Telugu[^<]*Hindi/i);
+ assert.match(html, /id="example-result-link"/);
+ assert.match(html, /id="how-it-works"[\s\S]*?1\. Choose[\s\S]*?2\. Review[\s\S]*?3\. Share/);
+ const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+ const el=()=>({value:'',textContent:'',checked:false,hidden:false,disabled:false,listeners:{},addEventListener(k,fn){this.listeners[k]=fn;},pause(){},removeAttribute(){},setAttribute(k,v){this[k]=v;}});
+ const elements=Object.fromEntries(ids.map(id=>[id,el()]));
+ const samples=['visit','wellbeing'].map(demo=>({...el(),dataset:{demo}}));
+ elements.source.value='te-IN';elements.target.value='hi-IN';
+ const calls=[];
+ const context=createContext({document:{getElementById:id=>elements[id],querySelectorAll:q=>q==='[data-demo]'?samples:[]},fetch:async(path,options)=>{calls.push(path);return fetch(base+path,options)},URL,Blob,console});
+ runInContext(await(await fetch(base+'/app.js')).text(),context);
+ for(let i=0;i<50&&!elements.status.textContent;i++)await new Promise(r=>setTimeout(r,10));
+ assert.match(elements['next-step'].textContent,/fictional example/i);
+ await samples[0].listeners.click();
+ assert.match(elements['next-step'].textContent,/compare.*copy/i);
+ assert.match(elements['original-review'].textContent,/ఆదివారం/);
+ assert.equal(elements['original-review'].hidden,false);
+ assert.equal(elements['example-result-link'].hidden,false);
+ assert.equal(elements.copy.disabled,false);
+ assert.equal(elements.translate.disabled,true);
+ elements.original.value='Edited caption';elements.original.listeners.input();
+ assert.match(elements['next-step'].textContent,/live AI.*fictional example/i);
+ assert.equal(elements['original-review'].hidden,true);
+ assert.equal(elements['example-result-link'].hidden,true);
+ assert.equal(elements.copy.disabled,true);
+ elements.reset.listeners.click();
+ assert.match(elements['next-step'].textContent,/fictional example/i);
+ assert.ok(calls.every(p=>['/api/status','/api/demo'].includes(p)),calls.join(','));
+});

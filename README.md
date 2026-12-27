@@ -34,7 +34,7 @@ Then run `npm start`. Start with one synthetic audio note and a reviewed caption
 
 ## Testing
 
-`npm test`: thirteen deterministic tests: PCM validation, exact outbound request shapes via injected fetch, free-credit gate and cap, billing failure lockout, actual local HTTP app endpoints, hostile Host/cross-origin/content type rejection, speech consent/length/language/cap checks, invalid provider audio rejection. No external network.
+`npm test`: seventeen deterministic tests: PCM validation, exact outbound request shapes via injected fetch, free-credit gate and cap, billing failure lockout, actual local HTTP app endpoints, hostile Host/cross-origin/content type rejection, speech consent/length/language/cap checks, invalid provider audio rejection. No external network.
 
 Optional browser smoke: `npm run test:browser` with Playwright and its Chromium installed, or set `CHROMIUM_PATH` to a local Chromium binary. It visits both example directions in mobile and desktop views, checks offline labeling, caption invalidation and reset, and saves screenshots. The cloud machine's Chromium executable was missing, and one isolated official Playwright download attempt was refused (HTTP 403), so this browser-specific check could not run here. The JS source syntax and local HTTP entry point were verified. Hosted browser checks independently verified the public example, source link, live lock, local Telugu audio decode and stopped playback. Microphone capture on Hari’s physical device remains unverified. Live provider smoke covers synthetic speech only, not measured real-human recognition accuracy.
 
@@ -51,3 +51,7 @@ This separate Worker uses the same provider adapter as local Node mode, with a C
 Re-deploy on your own Cloudflare Free account using the sample `wrangler.reviewer-template.toml`. Replace the origin and D1 ID with your own values, create a fresh dedicated quota DB, initialize it once with `worker/schema.sql`, deploy, then securely set `REVIEWER_CODE` and `SARVAM_API_KEY` as Worker secrets. Do not publish the real configuration or secrets. Never reset this deployed database to avoid the cap.
 
 Reviewer checklist: select a fictional example, verify the direction and editable output; unlock using the code, select a synthetic recording, consent and transcribe, review the transcript, consent and translate, review the translated caption, and optionally consent and synthesize it. Clear locally or lock when finished. The live UI shows remaining shared requests and explains unavailable/exhausted mode. See [Hosted safety tests](tests/reviewer.test.mjs).
+
+## First-time user improvement (Dec 27)
+
+The first reviewer successfully reached a translation but was unsure of the product's purpose and full workflow. The onboarding now explains a fictional family language-barrier scenario, offers a no-code/no-credit path to a sample and a separate live-message path, gives dynamic next-step guidance, and displays the original directly above the editable translation. The local HTTP/client-handler regression tests cover example, review, edit invalidation and reset without provider calls. A second independent human usability retest is still pending.

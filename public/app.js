@@ -4,13 +4,32 @@ const notice=s=>{$('notice').textContent=s;};
 const setStatus=s=>{hosted=!!s.hosted;$('reviewer-panel').hidden=!hosted;reviewed=hosted&&s.reason==='unlocked';$('lock').hidden=!reviewerCode;$('reviewer-note').textContent=s.reason==='unlocked'?'Unlocked · '+s.remaining+' of '+s.requestCap+' shared live requests left.':s.reason==='locked'?'Enter a valid private code for live AI.':s.reason==='exhausted'?'Shared live allowance exhausted. Fictional examples remain available.':s.reason==='paused'||s.reason==='unavailable'?'Live AI unavailable; no fallback provider will be called.':'Fictional examples remain available without a code.';$('status').textContent=s.live&&s.remaining>0?'Live mode enabled · '+s.remaining+(hosted?' shared':' local')+' requests left':s.reason==='exhausted'?'Live request cap exhausted · examples available':'Fictional example mode · live AI off';live=s.live&&s.remaining>0;controls();};
 async function api(path,body){const headers={...(body?{'content-type':'application/json'}:{}),...(reviewerCode&&path!=='/api/demo'?{'x-reviewer-code':reviewerCode}:{})};const r=await fetch(path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed.');return data;}
 async function refresh(){try{setStatus(await api('/api/status'));}catch{live=false;$('status').textContent='Server unavailable · cloud actions off';controls();}}
+function guide(){
+ const original=$('original').value.trim(),translated=$('translated').value.trim();
+ let message,anchor;
+ if(translated){
+  message='Compare the original and translated messages in step 3, then check and copy the caption. Listening is optional.';anchor='output-head';
+ }else if(busy||recorder){
+  message=recorder?'Finish recording before reviewing your message.':'Working on your selected action. Please wait.';anchor='audio-head';
+ }else if(original){
+  message=live?($('text-consent').checked?'Translate your checked message in step 2.':'Check the original message, then tick translation consent in step 2.'): 'Live AI access is needed to translate edited or typed text. Unlock if available, or try a fictional example.';
+  anchor=live?'original-head':hosted?'reviewer-panel':'demo-head';
+ }else if(wav){
+  message=live?($('audio-consent').checked?'Turn your recording into text in step 1.':'Listen to your recording, then tick audio consent and transcribe in step 1.'):'Your recording is ready locally; live AI access is needed to transcribe. Try a fictional example if unavailable.';
+  anchor=live?'audio-head':hosted?'reviewer-panel':'demo-head';
+ }else{
+  message='Try a fictional example first. No reviewer code is needed.';anchor='demo-head';
+ }
+ $('next-step').textContent=message;$('next-link').setAttribute('href','#'+anchor);
+ $('original-review').textContent=translated?original:'';$('original-review').hidden=!translated;$('original-review-panel').hidden=!translated;$('example-result-link').hidden=!(translated&&outputKind==='synthetic');
+}
 function controls(){
  $('transcribe').disabled=busy||!!recorder||!live||!wav||!$('audio-consent').checked;
  $('translate').disabled=busy||!!recorder||!live||!$('original').value.trim()||!$('text-consent').checked;
  $('speak').disabled=busy||!!recorder||!live||!$('translated').value.trim()||[...$('translated').value.trim()].length>300||!$('speech-consent').checked; $('download-audio').disabled=busy||!spokenBlob; $('translated').disabled=busy||!!recorder;
  $('copy').disabled=busy||!$('translated').value.trim();$('download').disabled=$('copy').disabled;
  $('original').disabled=busy||!!recorder;$('source').disabled=busy||!!recorder;$('target').disabled=busy||!!recorder;$('file').disabled=busy||!!recorder;$('record').disabled=busy||!!recorder;
- document.querySelectorAll('[data-demo],[data-recording]').forEach(el=>el.disabled=busy||!!recorder);$('unlock').disabled=busy||!!recorder;$('lock').disabled=busy;
+ document.querySelectorAll('[data-demo],[data-recording]').forEach(el=>el.disabled=busy||!!recorder);$('unlock').disabled=busy||!!recorder;$('lock').disabled=busy;guide();
 }
 function clearSpeech(){spokenBlob=null;if(spokenUrl)URL.revokeObjectURL(spokenUrl);spokenUrl=null;$('spoken-preview').pause();$('spoken-preview').removeAttribute('src');$('spoken-preview').hidden=true;$('speech-consent').checked=false;}
 function clearOutput(){clearSpeech();outputKind='';$('translated').value='';$('translated').readOnly=true;$('provenance').textContent='No translation yet.';controls();}
@@ -23,7 +42,7 @@ for(const id of ['audio-consent','text-consent','speech-consent'])$(id).addEvent
 $('translated').addEventListener('input',()=>{generation++;clearSpeech();controls();});
 function caption(kind,text){clearSpeech();outputKind=kind;$('translated').value=text;$('translated').readOnly=false;$('provenance').textContent=kind==='synthetic'?'Fictional example · pre-written translation':'Live Sarvam Translate result · reviewed caption';controls();}
 async function work(fn){if(busy)return;const g=++generation;busy=true;controls();notice('Working…');try{await fn(g);}catch(e){if(g===generation)notice(e.message);}finally{busy=false;await refresh();}}
-document.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>work(async g=>{const r=await api('/api/demo',{id:b.dataset.demo});if(g!==generation)return;clearMedia();setPair(r.source,r.target);$('original').value=r.original;$('audio-consent').checked=false;$('text-consent').checked=false;caption(r.mode,r.translation);notice('Fictional example loaded. No external calls made.');})));
+document.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>work(async g=>{const r=await api('/api/demo',{id:b.dataset.demo});if(g!==generation)return;clearMedia();setPair(r.source,r.target);$('original').value=r.original;$('audio-consent').checked=false;$('text-consent').checked=false;caption(r.mode,r.translation);notice('Fictional example loaded. No external calls made. Compare the two messages in step 3.');})));
 $('reviewer-form').addEventListener('submit',async e=>{e.preventDefault();if(busy||recorder)return;reviewerCode=$('reviewer-code').value.trim();$('reviewer-code').value='';await refresh();});
 $('lock').addEventListener('click',()=>{reviewerCode='';$('reviewer-code').value='';refresh();});
 document.querySelectorAll('[data-recording]').forEach(b=>b.addEventListener('click',()=>work(async g=>{const lang=b.dataset.recording;const res=await fetch('/sample-'+(lang==='te-IN'?'telugu':'hindi')+'.wav');if(!res.ok)throw Error('Sample unavailable. Try a fictional text example.');const blob=await res.blob();if(g!==generation)return;setPair(lang,lang==='te-IN'?'hi-IN':'te-IN');if(await importAudio(blob))notice('Synthetic sample loaded locally. Nothing was sent to Sarvam.');})));
