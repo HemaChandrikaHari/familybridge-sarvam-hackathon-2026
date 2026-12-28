@@ -1,9 +1,21 @@
 const $=id=>document.getElementById(id);
-let live=false, busy=false, wav=null, previewUrl=null, recorder=null, stream=null, timeout=null, generation=0, outputKind='', spokenBlob=null, spokenUrl=null, reviewerCode='', hosted=false, reviewed=false;
+let live=false, busy=false, wav=null, previewUrl=null, recorder=null, stream=null, timeout=null, generation=0, outputKind='', spokenBlob=null, spokenUrl=null, reviewerCode='', hosted=false, reviewed=false, statusGeneration=0;
 const notice=s=>{$('notice').textContent=s;};
 const setStatus=s=>{hosted=!!s.hosted;$('reviewer-panel').hidden=!hosted;reviewed=hosted&&s.reason==='unlocked';$('lock').hidden=!reviewerCode;$('reviewer-note').textContent=s.reason==='unlocked'?'Unlocked · '+s.remaining+' of '+s.requestCap+' shared live requests left.':s.reason==='locked'?'Enter a valid private code for live AI.':s.reason==='exhausted'?'Shared live allowance exhausted. Fictional examples remain available.':s.reason==='paused'||s.reason==='unavailable'?'Live AI unavailable; no fallback provider will be called.':'Fictional examples remain available without a code.';$('status').textContent=s.live&&s.remaining>0?'Live mode enabled · '+s.remaining+(hosted?' shared':' local')+' requests left':s.reason==='exhausted'?'Live request cap exhausted · examples available':'Fictional example mode · live AI off';live=s.live&&s.remaining>0;controls();};
-async function api(path,body){const headers={...(body?{'content-type':'application/json'}:{}),...(reviewerCode&&path!=='/api/demo'?{'x-reviewer-code':reviewerCode}:{})};const r=await fetch(path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed.');return data;}
-async function refresh(){try{setStatus(await api('/api/status'));}catch{live=false;$('status').textContent='Server unavailable · cloud actions off';controls();}}
+async function requestBounded(operation,ms){
+ const controller=new AbortController();let timer;
+ try{return await Promise.race([Promise.resolve().then(()=>operation(controller.signal)),new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('Connection timed out. No automatic retry.'));controller.abort();},ms);})]);}
+ finally{clearTimeout(timer);}
+}
+async function api(path,body){
+ const headers={...(body?{'content-type':'application/json'}:{}),...(reviewerCode&&path!=='/api/demo'?{'x-reviewer-code':reviewerCode}:{})};
+ return requestBounded(async signal=>{const r=await fetch(path,{method:body?'POST':'GET',headers,signal,...(body?{body:JSON.stringify(body)}:{})});let data;try{data=await r.json();}catch{throw Error('Unexpected server response.');}if(!r.ok)throw Error(data?.error||'Request failed.');if(!data||typeof data!=='object')throw Error('Unexpected server response.');return data;},path==='/api/status'?6000:path==='/api/demo'?10000:48000);
+}
+async function refresh(){
+ const g=++statusGeneration;
+ try{const state=await api('/api/status');if(g===statusGeneration)setStatus(state);}
+ catch{if(g===statusGeneration){live=false;$('status').textContent='Server unavailable · cloud actions off';controls();}}
+}
 function guide(){
  const original=$('original').value.trim(),translated=$('translated').value.trim();
  let message,anchor;
@@ -41,11 +53,11 @@ $('original').addEventListener('input',changed);
 for(const id of ['audio-consent','text-consent','speech-consent'])$(id).addEventListener('input',controls);
 $('translated').addEventListener('input',()=>{generation++;clearSpeech();controls();});
 function caption(kind,text){clearSpeech();outputKind=kind;$('translated').value=text;$('translated').readOnly=false;$('provenance').textContent=kind==='synthetic'?'Fictional example · pre-written translation':'Live Sarvam Translate result · reviewed caption';controls();}
-async function work(fn){if(busy)return;const g=++generation;busy=true;controls();notice('Working…');try{await fn(g);}catch(e){if(g===generation)notice(e.message);}finally{busy=false;await refresh();}}
-document.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>work(async g=>{const r=await api('/api/demo',{id:b.dataset.demo});if(g!==generation)return;clearMedia();setPair(r.source,r.target);$('original').value=r.original;$('audio-consent').checked=false;$('text-consent').checked=false;caption(r.mode,r.translation);notice('Fictional example loaded. No external calls made. Compare the two messages in step 3.');})));
-$('reviewer-form').addEventListener('submit',async e=>{e.preventDefault();if(busy||recorder)return;reviewerCode=$('reviewer-code').value.trim();$('reviewer-code').value='';await refresh();});
-$('lock').addEventListener('click',()=>{reviewerCode='';$('reviewer-code').value='';refresh();});
-document.querySelectorAll('[data-recording]').forEach(b=>b.addEventListener('click',()=>work(async g=>{const lang=b.dataset.recording;const res=await fetch('/sample-'+(lang==='te-IN'?'telugu':'hindi')+'.wav');if(!res.ok)throw Error('Sample unavailable. Try a fictional text example.');const blob=await res.blob();if(g!==generation)return;setPair(lang,lang==='te-IN'?'hi-IN':'te-IN');if(await importAudio(blob))notice('Synthetic sample loaded locally. Nothing was sent to Sarvam.');})));
+async function work(fn,refreshLive=true){if(busy)return;const g=++generation;busy=true;controls();notice('Working…');try{await fn(g);}catch(e){if(g===generation)notice(e.message);}finally{busy=false;if(refreshLive)await refresh();else controls();}}
+document.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>work(async g=>{const r=await api('/api/demo',{id:b.dataset.demo});if(g!==generation)return;clearMedia();setPair(r.source,r.target);$('original').value=r.original;$('audio-consent').checked=false;$('text-consent').checked=false;caption(r.mode,r.translation);notice('Fictional example loaded. No external calls made. Compare the two messages in step 3.');},false)));
+$('reviewer-form').addEventListener('submit',async e=>{e.preventDefault();if(busy||recorder)return;reviewerCode=$('reviewer-code').value.trim();$('reviewer-code').value='';live=false;$('status').textContent='Checking reviewer access…';controls();await refresh();});
+$('lock').addEventListener('click',()=>{reviewerCode='';$('reviewer-code').value='';live=false;controls();refresh();});
+document.querySelectorAll('[data-recording]').forEach(b=>b.addEventListener('click',()=>work(async g=>{const lang=b.dataset.recording;const blob=await requestBounded(async signal=>{const res=await fetch('/sample-'+(lang==='te-IN'?'telugu':'hindi')+'.wav',{signal});if(!res.ok)throw Error('Sample unavailable. Try a fictional text example.');return res.blob();},10000);if(g!==generation)return;setPair(lang,lang==='te-IN'?'hi-IN':'te-IN');if(await importAudio(blob))notice('Synthetic sample loaded locally. Nothing was sent to Sarvam.');},false)));
 function clearMedia(){wav=null;if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;$('preview').removeAttribute('src');$('preview').hidden=true;$('file').value='';}
 async function toWav(blob){
  if(blob.size>8*1024*1024)throw Error('Choose an audio file below 8 MB and 30 seconds.');

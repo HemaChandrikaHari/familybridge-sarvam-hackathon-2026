@@ -20,3 +20,25 @@ test('missing translation target is rejected before durable quota reservation or
  const r=await s.req('/api/translate',{body:missingTarget});
  assert.deepEqual([r.status,calls,s.db.sql.prepare('SELECT used FROM budget').get().used],[400,0,0]);
 });
+
+test('stalled quota reservation returns 503 and never calls provider; fictional examples still work',async()=>{
+ let calls=0;
+ const w=createWorker({quotaTimeoutMs:15,fetcher:async()=>{calls++;return Response.json({translated_text:'ok'});}});
+ const env={REVIEWER_CODE:code,SARVAM_API_KEY:'test-provider-key',REVIEW_ORIGIN:url,QUOTA:{prepare(){return{first(){return new Promise(()=>{});}};}}};
+ const request=path=>new Request(url+path,{method:'POST',headers:{origin:url,'content-type':'application/json','x-reviewer-code':code},body:JSON.stringify(path==='/api/demo'?{id:'visit'}:body)});
+ const r=await Promise.race([w.fetch(request('/api/translate'),env),new Promise(r=>setTimeout(()=>r({status:0}),100))]);
+ assert.equal(r.status,503);
+ assert.equal(calls,0);
+ assert.equal((await w.fetch(request('/api/demo'),env)).status,200);
+});
+test('partial request stalls before quota or provider call, returns 408',async()=>{
+ let calls=0;
+ const db=database();
+ const w=createWorker({bodyTimeoutMs:15,fetcher:async()=>{calls++;return Response.json({translated_text:'ok'});}});
+ const env={REVIEWER_CODE:code,SARVAM_API_KEY:'test-provider-key',REVIEW_ORIGIN:url,QUOTA:db};
+ const stream=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('{'));},pull(){return new Promise(()=>{});}});
+ const req=new Request(url+'/api/translate',{method:'POST',headers:{origin:url,'content-type':'application/json','x-reviewer-code':code},body:stream,duplex:'half'});
+ const r=await Promise.race([w.fetch(req,env),new Promise(r=>setTimeout(()=>r({status:0}),100))]);
+ assert.equal(r.status,408);
+ assert.equal(calls,0);assert.equal(db.sql.prepare('SELECT used FROM budget').get().used,0);
+});

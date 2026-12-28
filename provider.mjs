@@ -1,6 +1,21 @@
 import {Buffer} from 'node:buffer';
 const LANGS = new Set(['te-IN','hi-IN']);
 export const ERR=(message,status=400)=>Object.assign(new Error(message),{status});
+export async function withDeadline(operation,ms,onDeadline=()=>{}) {
+ let timer;
+ try{return await Promise.race([Promise.resolve().then(operation),new Promise((_,reject)=>{timer=setTimeout(()=>{reject(ERR('Service deadline exceeded. No automatic retry.',503));try{onDeadline();}catch{}},ms);})]);}
+ finally{clearTimeout(timer);}
+}
+async function providerJSON(r,cap){
+ let n=0;const chunks=[],reader=r.body?.getReader();
+ if(!reader)throw ERR('Unexpected response from Sarvam.',502);
+ try{
+  if(Number(r.headers.get('content-length'))>cap)throw ERR('Provider response exceeds size limit.',502);
+  while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>cap)throw ERR('Provider response exceeds size limit.',502);chunks.push(value);}
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,n)));
+ }catch(e){void reader.cancel().catch(()=>{});throw e.status?e:ERR('Unexpected response from Sarvam.',502);}
+ finally{reader.releaseLock();}
+}
 export const fixtures={
  visit:{title:'Sunday family visit',source:'te-IN',target:'hi-IN',original:'అమ్మా, ఆదివారం సాయంత్రం ఆరు గంటలకు ఇంటికి వస్తాను. కలిసి భోజనం చేద్దాం.',translation:'माँ, रविवार शाम छह बजे घर आऊँगी। हम साथ में खाना खाएँगे।'},
  wellbeing:{title:'A message from home',source:'hi-IN',target:'te-IN',original:'बेटा, मैं ठीक हूँ। आज आराम से खाना खा लेना और हमारे साथ बात करने के लिए समय निकालना।',translation:'బిడ్డా, నేను బాగున్నాను. ఈరోజు ప్రశాంతంగా భోజనం చేసి, మాతో మాట్లాడటానికి సమయం కేటాయించు.'}
@@ -13,7 +28,7 @@ export function validateWav(b) {
 // Single-language speech operations pass one argument; translation passes two, both required.
 export function checkLang(a,b){if(!LANGS.has(a)||(arguments.length>1&&(!LANGS.has(b)||a===b)))throw ERR('Select Telugu and Hindi in opposite directions.');}
 export function checkedText(s){if(typeof s!=='string'||!s.trim()||[...s].length>1000)throw ERR('Enter a non-empty caption of at most 1,000 characters.');return s.trim();}
-export function createSarvam({key='',confirmed=false,fetcher=fetch,limit=8}={}){
+export function createSarvam({key='',confirmed=false,fetcher=fetch,limit=8,timeoutMs=25000}={}){
  let used=0,disabled=false,busy=false;
  const enabled=()=>Boolean(key&&confirmed&&!disabled);
  const remaining=()=>enabled()?Math.max(0,Math.min(8,limit)-used):0;
@@ -25,12 +40,15 @@ export function createSarvam({key='',confirmed=false,fetcher=fetch,limit=8}={}){
   busy=true;used++;
   try{
    const headers={'api-subscription-key':key};if(contentType)headers['content-type']=contentType;
-   let r;
-   try{r=await fetcher('https://api.sarvam.ai'+path,{method:'POST',headers,body,signal:AbortSignal.timeout(25000),redirect:'error'});}catch{throw ERR('Could not reach Sarvam. No automatic retry.',502);}
-   if([401,402,403,429].includes(r.status)){disabled=true;throw ERR('Sarvam rejected the request. Check credits or account access; live mode is disabled.',503);}
-   if(!r.ok)throw ERR('Sarvam could not complete this request. No automatic retry.',502);
-   let data;try{data=await r.json();}catch{throw ERR('Unexpected response from Sarvam.',502);}
-   return data;
+   const abort=new AbortController();
+   try {
+    return await withDeadline(async()=>{
+     const r=await fetcher('https://api.sarvam.ai'+path,{method:'POST',headers,body,signal:abort.signal,redirect:'error'});
+     if([401,402,403,429].includes(r.status)){disabled=true;throw ERR('Sarvam rejected the request. Check credits or account access; live mode is disabled.',503);}
+     if(!r.ok)throw ERR('Sarvam could not complete this request. No automatic retry.',502);
+     return providerJSON(r,path==='/text-to-speech'?4200000:65536);
+    },timeoutMs,()=>abort.abort());
+   }catch(e){if(e.status&&e.message!=='Service deadline exceeded. No automatic retry.')throw e;throw ERR('Could not complete Sarvam response. No automatic retry.',502);}
   }finally{busy=false;}
  }
  return {

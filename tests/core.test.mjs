@@ -74,3 +74,24 @@ test('local HTTP translation rejects a missing target without calling the provid
  const r=await fetch('http://127.0.0.1:'+app.address().port+'/api/translate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source:'te-IN',text:'hello',consent:true})});
  assert.deepEqual([r.status,calls,p.status().remaining],[400,0,8]);
 });
+
+test('provider JSON response is bounded even with no content-length',async()=>{
+ let calls=0;
+ const p=createSarvam({key:'fixture',confirmed:true,fetcher:async()=>{
+  calls++;const data=JSON.stringify({translated_text:'ok',padding:'x'.repeat(70000)});
+  return new Response(data,{headers:{'content-type':'application/json'}});
+ }});
+ await assert.rejects(()=>p.translate('నమస్తే','te-IN','hi-IN'),e=>e.status===502&&/response/i.test(e.message));
+ assert.equal(calls,1);
+});
+test('provider fetch and response stalls return a bounded failure, not a retry',async()=>{
+ for(const fetcher of [
+   ()=>new Promise(()=>{}),
+   ()=>Promise.resolve(new Response(new ReadableStream({pull(){return new Promise(()=>{});}}),{headers:{'content-type':'application/json'}}))
+ ]){
+  let calls=0; const p=createSarvam({key:'fixture',confirmed:true,timeoutMs:15,fetcher:(...args)=>{calls++;return fetcher(...args);}});
+  const result=await Promise.race([p.translate('నమస్తే','te-IN','hi-IN').then(()=>null,e=>e),new Promise(r=>setTimeout(()=>r('stalled'),100))]);
+  assert.equal(result?.status,502);
+  assert.equal(calls,1);
+ }
+});

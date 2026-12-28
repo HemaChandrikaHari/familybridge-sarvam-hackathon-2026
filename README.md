@@ -55,3 +55,6 @@ Reviewer checklist: select a fictional example, verify the direction and editabl
 ## First-time user improvement (Dec 27)
 
 The first reviewer successfully reached a translation but was unsure of the product's purpose and full workflow. The onboarding now explains a fictional family language-barrier scenario, offers a no-code/no-credit path to a sample and a separate live-message path, gives dynamic next-step guidance, and displays the original directly above the editable translation. The local HTTP/client-handler regression tests cover example, review, edit invalidation and reset without provider calls. A second independent human usability retest is still pending.
+
+### Reviewer reliability release (Dec 28)
+See PRD.md, CRD.md and SECURITY.md. The current reviewer source includes bounded provider response and request deadlines, fail-closed quota checks, and latest-wins reviewer status. 22/22 tests passed; deployed asset bytes and both public fictional examples verified, unauthorized translation denied. No new live provider calls or credits used in this release verification. Shared quota remains 30 lifetime requests.
